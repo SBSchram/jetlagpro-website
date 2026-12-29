@@ -9,41 +9,66 @@ class FirebaseService {
         this.isLoading = false;
     }
 
-    // Load trip completion data from Firebase REST API
-    async getTripCompletions() {
-        try {
-            this.isLoading = true;
-            
-            const response = await fetch(this.restUrl, {
+    // Firestore REST list defaults to 100 documents. Follow nextPageToken so
+    // dashboards do not silently drop trips once the collection grows past that.
+    async fetchAllDocuments(baseUrl, pageSize = 300) {
+        const documents = [];
+        let pageToken = null;
+        let pages = 0;
+        const maxPages = 50;
+
+        do {
+            pages += 1;
+            if (pages > maxPages) {
+                throw new Error('Firestore pagination exceeded max pages');
+            }
+
+            const params = new URLSearchParams({ pageSize: String(pageSize) });
+            if (pageToken) {
+                params.set('pageToken', pageToken);
+            }
+
+            const response = await fetch(`${baseUrl}?${params.toString()}`, {
                 method: 'GET',
                 headers: {
                     'Content-Type': 'application/json'
                 }
             });
-            
+
             if (!response.ok) {
                 throw new Error(`HTTP error! status: ${response.status}`);
             }
-            
+
             const data = await response.json();
-            let tripData = [];
-            
-            // Parse the response the same way the iOS app does
-            if (data.documents && Array.isArray(data.documents)) {
-                data.documents.forEach((document) => {
-                    if (document.fields) {
-                        // Convert Firestore document format to flat structure
-                        const flatData = this.convertFirestoreDocument(document);
-                        if (flatData) {
-                            tripData.push(flatData);
-                        }
-                    }
-                });
+            if (Array.isArray(data.documents)) {
+                documents.push(...data.documents);
             }
-            
+            pageToken = data.nextPageToken || null;
+        } while (pageToken);
+
+        return documents;
+    }
+
+    // Load trip completion data from Firebase REST API
+    async getTripCompletions() {
+        try {
+            this.isLoading = true;
+
+            const documents = await this.fetchAllDocuments(this.restUrl);
+            let tripData = [];
+
+            documents.forEach((document) => {
+                if (document.fields) {
+                    const flatData = this.convertFirestoreDocument(document);
+                    if (flatData) {
+                        tripData.push(flatData);
+                    }
+                }
+            });
+
             this.isLoading = false;
             return tripData;
-            
+
         } catch (error) {
             console.error('Error loading trip completion data:', error);
             this.isLoading = false;

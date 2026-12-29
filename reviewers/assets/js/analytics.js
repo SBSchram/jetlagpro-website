@@ -197,37 +197,52 @@ async function loadDashboardData() {
     }
 }
 
-// Load survey data from Firebase REST API (same approach as iOS app)
-async function loadSurveyData() {
-    try {
-        const response = await fetch(FIREBASE_REST_URL, {
+async function fetchAllTripCompletionDocuments() {
+    if (firebaseService && typeof firebaseService.fetchAllDocuments === 'function') {
+        return firebaseService.fetchAllDocuments(FIREBASE_REST_URL);
+    }
+
+    const documents = [];
+    let pageToken = null;
+    do {
+        const params = new URLSearchParams({ pageSize: '300' });
+        if (pageToken) {
+            params.set('pageToken', pageToken);
+        }
+        const response = await fetch(`${FIREBASE_REST_URL}?${params.toString()}`, {
             method: 'GET',
             headers: {
                 'Content-Type': 'application/json'
             }
         });
-        
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
         }
-        
         const data = await response.json();
-        
-        // Parse the response the same way the iOS app does
-        if (data.documents && Array.isArray(data.documents)) {
-            surveyData = [];
-            data.documents.forEach((document) => {
-                if (document.fields) {
-                    // Convert Firestore document format to flat structure
-                    const flatData = convertFirestoreDocument(document);
-                    if (flatData) {
-                        surveyData.push(flatData);
-                    }
-                }
-            });
-        } else {
-            surveyData = [];
+        if (Array.isArray(data.documents)) {
+            documents.push(...data.documents);
         }
+        pageToken = data.nextPageToken || null;
+    } while (pageToken);
+    return documents;
+}
+
+// Load survey data from Firebase REST API (same approach as iOS app)
+async function loadSurveyData() {
+    try {
+        const documents = await fetchAllTripCompletionDocuments();
+
+        // Parse the response the same way the iOS app does
+        surveyData = [];
+        documents.forEach((document) => {
+            if (document.fields) {
+                // Convert Firestore document format to flat structure
+                const flatData = convertFirestoreDocument(document);
+                if (flatData) {
+                    surveyData.push(flatData);
+                }
+            }
+        });
         
     } catch (error) {
         console.error('Error loading survey data:', error);

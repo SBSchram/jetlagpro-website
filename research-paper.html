@@ -21,7 +21,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
     <!-- Firebase service for shared data fetching -->
-    <script src="assets/js/firebase-service.js"></script>
+    <script src="assets/js/firebase-service.js?v=20261229141000"></script>
     <!-- CryptoJS for HMAC-SHA256 validation (trip-validator) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
     <!-- Trip validation service -->
@@ -1435,31 +1435,39 @@
                 
                 const controller = new AbortController();
                 const timeoutId = setTimeout(() => controller.abort(), RESEARCH_DATA_TIMEOUT_MS);
-                
-                const response = await fetch(FIREBASE_REST_URL, {
-                    method: 'GET',
-                    headers: { 'Content-Type': 'application/json' },
-                    signal: controller.signal
-                });
+
+                const documents = [];
+                let pageToken = null;
+                do {
+                    const params = new URLSearchParams({ pageSize: '300' });
+                    if (pageToken) {
+                        params.set('pageToken', pageToken);
+                    }
+                    const response = await fetch(`${FIREBASE_REST_URL}?${params.toString()}`, {
+                        method: 'GET',
+                        headers: { 'Content-Type': 'application/json' },
+                        signal: controller.signal
+                    });
+                    if (!response.ok) {
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+                    const data = await response.json();
+                    if (Array.isArray(data.documents)) {
+                        documents.push(...data.documents);
+                    }
+                    pageToken = data.nextPageToken || null;
+                } while (pageToken);
                 clearTimeout(timeoutId);
                 
-                if (!response.ok) {
-                    throw new Error(`HTTP error! status: ${response.status}`);
-                }
-                
-                const data = await response.json();
                 researchData = [];
-                
-                if (data.documents && Array.isArray(data.documents)) {
-                    data.documents.forEach((document) => {
-                        if (document.fields) {
-                            const flatData = convertFirestoreDocument(document);
-                            if (flatData) {
-                                researchData.push(flatData);
-                            }
+                documents.forEach((document) => {
+                    if (document.fields) {
+                        const flatData = convertFirestoreDocument(document);
+                        if (flatData) {
+                            researchData.push(flatData);
                         }
-                    });
-                }
+                    }
+                });
                 
                 isLoadingResearch = false;
                 return researchData;
